@@ -4,6 +4,7 @@ import { DbConnection } from '../module_bindings';
 import type { Identity, Uuid } from 'spacetimedb';
 import { handleAudioEvent, handleVideoEvent, stopCallRuntime } from './callRuntime';
 import { mediaSettingsStore, type MediaSettings } from './mediaSettings';
+import { getRuntimeConfig } from './runtimeConfig';
 
 // Stores
 export const connStore = writable<DbConnection | null>(null);
@@ -414,11 +415,10 @@ export function connectStdb() {
   if (started) return;
   started = true;
 
-  const HOST = import.meta.env.VITE_SPACETIMEDB_URI as string | undefined;
-  const DB = import.meta.env.VITE_SPACETIMEDB_DB as string | undefined;
+  const { spacetimedbUri: HOST, spacetimedbDb: DB } = getRuntimeConfig();
 
   if (!HOST || !DB) {
-    connectionError.set('Missing VITE_SPACETIMEDB_URI or VITE_SPACETIMEDB_DB');
+    connectionError.set('Missing SpacetimeDB runtime config');
     started = false;
     return;
   }

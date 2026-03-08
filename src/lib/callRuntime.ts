@@ -166,9 +166,23 @@ function resampleLinear(input: Float32Array, inputRate: number, outputRate: numb
   return out;
 }
 
+function copyFloat32Array(input: Float32Array): Float32Array<ArrayBuffer> {
+  const copy: Float32Array<ArrayBuffer> = new Float32Array(
+    new ArrayBuffer(input.length * Float32Array.BYTES_PER_ELEMENT)
+  );
+  copy.set(input);
+  return copy;
+}
+
+function copyToArrayBuffer(input: Uint8Array): ArrayBuffer {
+  const copy = new Uint8Array(input.byteLength);
+  copy.set(input);
+  return copy.buffer;
+}
+
 function scheduleAudio(audioCtx: AudioContext, nextPlayTime: number, pcm: Float32Array, sampleRate: number): number {
   const buf = audioCtx.createBuffer(1, pcm.length, sampleRate);
-  buf.copyToChannel(pcm, 0);
+  buf.copyToChannel(copyFloat32Array(pcm), 0);
   const src = audioCtx.createBufferSource();
   src.buffer = buf;
   src.connect(audioCtx.destination);
@@ -448,7 +462,7 @@ export function handleVideoEvent(row: any) {
   const jpeg = getBytes(row, ['jpeg']);
   if (!jpeg) return;
 
-  const blob = new Blob([jpeg], { type: 'image/jpeg' });
+  const blob = new Blob([copyToArrayBuffer(jpeg)], { type: 'image/jpeg' });
   const url = URL.createObjectURL(blob);
 
   if (runtime.lastRemoteUrl) URL.revokeObjectURL(runtime.lastRemoteUrl);

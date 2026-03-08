@@ -128,6 +128,24 @@
     menu = { open: true, x: e.clientX, y: e.clientY, target: u };
   }
 
+  function openMenuFromKeyboard(e: KeyboardEvent, u: any) {
+    if (!['Enter', ' ', 'ContextMenu'].includes(e.key)) return;
+    e.preventDefault();
+
+    const node = e.currentTarget;
+    if (!(node instanceof HTMLElement)) return;
+
+    const rect = node.getBoundingClientRect();
+    openMenu(
+      {
+        preventDefault() {},
+        clientX: rect.left + rect.width / 2,
+        clientY: rect.top + rect.height / 2
+      } as MouseEvent,
+      u
+    );
+  }
+
   async function call(type: 'Voice' | 'Video') {
     if (!menu.target) return;
     try {
@@ -248,7 +266,9 @@
   }
 </script>
 
-<div class="app" on:keydown={onKeyDown}>
+<svelte:window on:keydown={onKeyDown} />
+
+<div class="app">
   <header class="topbar">
     <div class="brand">Voice/Video Demo</div>
     <div class="status">
@@ -302,7 +322,10 @@
           <div
             class="userRow"
             class:me={identityHex($identityStore) === identityHex(u.identity)}
+            role="button"
+            tabindex="0"
             on:contextmenu={(e) => openMenu(e, u)}
+            on:keydown={(e) => openMenuFromKeyboard(e, u)}
           >
             <div class="name">{displayUser(u)}</div>
             <div class="mono sub">{shortHex(u.identity)}</div>
@@ -367,7 +390,7 @@
       <div class="videoStage">
         <div class="videoPane">
           <div class="videoLabel">Local</div>
-          <video class="video" autoplay playsinline muted bind:this={localEl} />
+          <video class="video" autoplay playsinline muted bind:this={localEl}></video>
         </div>
 
         <div class="videoPane">

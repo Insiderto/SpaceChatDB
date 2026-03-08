@@ -1,0 +1,70 @@
+FROM rust:1.86-bookworm AS module-builder
+
+RUN rustup target add wasm32-unknown-unknown
+
+WORKDIR /src
+COPY spacetimedb/Cargo.toml spacetimedb/Cargo.lock ./spacetimedb/
+RUN mkdir -p spacetimedb/src && printf "fn main() {}\n" > spacetimedb/src/main.rs
+RUN cargo fetch --manifest-path spacetimedb/Cargo.toml
+
+COPY spacetimedb ./spacetimedb
+RUN cargo build --manifest-path spacetimedb/Cargo.toml --release --target wasm32-unknown-unknown
+
+
+FROM golang:1.24-bookworm AS lego-builder
+
+ARG LEGO_VERSION=v4.31.0
+
+RUN GOBIN=/out go install github.com/go-acme/lego/v4/cmd/lego@${LEGO_VERSION}
+
+
+FROM oven/bun:1.2.21 AS web-builder
+
+WORKDIR /src
+COPY package.json bun.lock .npmrc svelte.config.js tsconfig.json vite.config.ts ./
+COPY src ./src
+COPY static ./static
+RUN bun install --frozen-lockfile
+RUN bun run build
+
+
+FROM caddy:2.10.2 AS caddy-bin
+
+
+FROM debian:bookworm-slim AS runtime
+
+ARG SPACETIMEDB_VERSION=2.0.2
+
+ENV DEBIAN_FRONTEND=noninteractive
+ENV PATH="/opt/spacetimedb:${PATH}"
+ENV XDG_DATA_HOME=/data
+ENV XDG_CONFIG_HOME=/config
+ENV SPACECHAT_DB_NAME=spacechat
+ENV SPACECHAT_PUBLISH_MODE=if-changed
+ENV SPACECHAT_DELETE_DATA_ON_PUBLISH=0
+ENV SPACECHAT_STDB_ROOT=/var/lib/spacetimedb
+ENV SPACECHAT_SITE_ROOT=/srv/spacechat
+ENV SPACECHAT_LEGO_PATH=/var/lib/lego
+ENV SPACECHAT_CERT_RENEW_INTERVAL=12h
+
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends bash ca-certificates curl \
+    && rm -rf /var/lib/apt/lists/*
+
+RUN mkdir -p /opt/spacetimedb \
+    && curl -sSf https://install.spacetimedb.com | sh -s -- --root-dir /opt/spacetimedb --yes \
+    && /opt/spacetimedb/spacetime --root-dir /opt/spacetimedb install "${SPACETIMEDB_VERSION}"
+
+COPY --from=caddy-bin /usr/bin/caddy /usr/bin/caddy
+COPY --from=lego-builder /out/lego /usr/local/bin/lego
+COPY --from=module-builder /src/spacetimedb/target/wasm32-unknown-unknown/release/my_spacetime_app.wasm /opt/spacechat/module/my_spacetime_app.wasm
+COPY --from=web-builder /src/build/ /srv/spacechat/
+COPY deploy/podman/entrypoint.sh /usr/local/bin/spacechat-entrypoint.sh
+
+RUN chmod +x /usr/local/bin/spacechat-entrypoint.sh \
+    && mkdir -p /var/lib/spacetimedb /var/lib/lego /srv/spacechat /data /config /etc/caddy
+
+EXPOSE 80 443
+VOLUME ["/var/lib/spacetimedb", "/var/lib/lego", "/data", "/config"]
+
+ENTRYPOINT ["/usr/local/bin/spacechat-entrypoint.sh"]
